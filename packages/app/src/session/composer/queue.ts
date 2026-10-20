@@ -121,13 +121,25 @@ export function createSessionQueue(input: {
       .filter((item): item is QueuedPrompt => item.type === "user" && item.delivery === "queue"),
   )
 
-  const rows = createMemo(() => {
-    const replacement = mutation.isPending ? mutation.variables : undefined
+  // Rewrites re-admit prompts under new inbox IDs, so each row keeps the key of the prompt it replaced.
+  const keys = new Map<string, string>()
 
-    return queuedPromptRows(
+  const rows = createMemo(() => {
+    const change = mutation.isPending ? mutation.variables : undefined
+
+    const list = queuedPromptRows(
       queued(),
-      replacement?.type === "edit" && replacement.delivery === "queue" ? replacement : undefined,
-    )
+      change?.type === "edit" && change.delivery === "queue" ? change : undefined,
+    ).map((row) => ({ ...row, key: keys.get(row.id) ?? row.id }))
+
+    if (change?.type !== "reorder") return list
+    // While a reorder rewrites the queue, show the dropped order, once per prompt.
+    const order = change.inboxIDs.map((id) => keys.get(id) ?? id)
+
+    return [
+      ...order.flatMap((key) => list.find((row) => row.key === key) ?? []),
+      ...list.filter((row) => !order.includes(row.key)),
+    ]
   })
 
   createEffect(() => {
@@ -185,6 +197,7 @@ export function createSessionQueue(input: {
 
       const id = admission.id ?? SessionMessage.ID.create()
 
+      keys.set(id, keys.get(item.id) ?? item.id)
       replacements.push(id)
       await data.session.prompt({ ...admission, id }).catch(async (error) => {
         await Promise.all(

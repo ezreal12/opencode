@@ -317,18 +317,19 @@ test("dragging reorders queued prompts", async ({ page }) => {
     "third queued prompt",
     "first queued prompt",
   ])
-  expect(mock.prompts.map((prompt) => prompt.text)).toEqual([
-    "second queued prompt",
-    "third queued prompt",
-    "first queued prompt",
-  ])
+  // The dropped order shows while the rewrite re-admits the prompts.
+  await expect
+    .poll(() => mock.prompts.map((prompt) => prompt.text))
+    .toEqual(["second queued prompt", "third queued prompt", "first queued prompt"])
   // A re-admitted file keeps the URI it came from instead of becoming an inline snapshot.
   expect(mock.prompts[2].files).toMatchObject([{ uri: "file:///repo/main.ts", name: "main.ts" }])
-  expect(mock.changes).toEqual([
-    { inboxID: "inb_seed_1", action: "cancel" },
-    { inboxID: "inb_seed_2", action: "cancel" },
-    { inboxID: "inb_seed_3", action: "cancel" },
-  ])
+  await expect
+    .poll(() => mock.changes)
+    .toEqual([
+      { inboxID: "inb_seed_1", action: "cancel" },
+      { inboxID: "inb_seed_2", action: "cancel" },
+      { inboxID: "inb_seed_3", action: "cancel" },
+    ])
 })
 
 for (const change of ["reorder", "edit"] as const) {

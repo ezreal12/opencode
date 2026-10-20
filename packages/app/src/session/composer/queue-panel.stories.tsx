@@ -11,7 +11,10 @@ const prompts = [
 ]
 
 const view = (count: number): SessionQueueView => ({
-  rows: () => prompts.slice(0, count).map((text, index) => ({ id: `queued_${index}`, text, attachments: 0 })),
+  rows: () =>
+    prompts
+      .slice(0, count)
+      .map((text, index) => ({ id: `queued_${index}`, key: `queued_${index}`, text, attachments: 0 })),
   editing: () => undefined,
   working: () => true,
   busy: () => false,

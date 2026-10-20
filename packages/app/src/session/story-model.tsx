@@ -239,7 +239,6 @@ function SessionSurfaceState(props: SessionPreviewProps & { onReset: () => void 
         setState("request", undefined)
         setState("activity", `Permission response: ${response}`)
       },
-      blocked: () => state.request !== undefined,
     },
     centered: () => true,
     onResponseSubmit: () => {
@@ -248,7 +247,6 @@ function SessionSurfaceState(props: SessionPreviewProps & { onReset: () => void 
     },
     setDockRef() {},
     child: () => !!props.child,
-    showComposer: () => true,
   } satisfies SessionComposerRegionViewController
 
   return (
