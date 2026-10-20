@@ -92,6 +92,20 @@ describe("normalizeProjectInfo", () => {
     expect(normalizeProjectInfo({ ...project, vcs: "hg" } as Project).vcs).toBe("hg")
     expect(normalizeProjectInfo(project as Project).vcs).toBeUndefined()
   })
+
+  test("resolves relative server icon routes against server.url with auth_token while keeping https URLs", () => {
+    const base: Project = { id: "prj", canonical: "/repo", time: { created: 1, updated: 1, active: 1 }, sandboxes: [] }
+    expect(
+      normalizeProjectInfo({ ...base, icon: { url: "https://example.com/a.svg" } }, { url: "http://127.0.0.1:4096" })
+        .icon?.url,
+    ).toBe("https://example.com/a.svg")
+    expect(
+      normalizeProjectInfo(
+        { ...base, icon: { url: "/api/project/prj/icon?v=v1" } },
+        { url: "http://127.0.0.1:4096", password: "secret" },
+      ).icon?.url,
+    ).toBe("http://127.0.0.1:4096/api/project/prj/icon?v=v1&auth_token=b3BlbmNvZGU6c2VjcmV0")
+  })
 })
 
 test.each([

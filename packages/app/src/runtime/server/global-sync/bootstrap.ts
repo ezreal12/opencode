@@ -6,6 +6,7 @@ import { retry } from "@opencode/util/retry"
 import { reconcile, type SetStoreFunction, type Store } from "solid-js/store"
 import type { State } from "./types"
 import { normalizeProjectInfo } from "./utils"
+import type { ServerConnection } from "@/runtime/server/registry"
 import { formatServerError } from "@/runtime/server/errors"
 import { QueryClient, queryOptions } from "@tanstack/solid-query"
 import type { ServerScope } from "@/runtime/server/scope"
@@ -64,24 +65,25 @@ type LocationApi = { readonly get: (input?: LocationGetInput) => Promise<Locatio
 
 // Metadata only, in the server's order (most recently active first). Worktree inventories load per project when a
 // view shows it (see workspaces/inventory).
-export const loadProjectsQuery = (scope: ServerScope, projects: ProjectApi) =>
+export const loadProjectsQuery = (scope: ServerScope, projects: ProjectApi, http?: ServerConnection.HttpBase) =>
   queryOptions({
     queryKey: [scope, "project"],
     queryFn: () =>
       retry(() =>
         projects
           .list()
-          .then((items) => items.flatMap((project) => (project?.id ? [normalizeProjectInfo(project)] : []))),
+          .then((items) => items.flatMap((project) => (project?.id ? [normalizeProjectInfo(project, http)] : []))),
       ),
   })
 
 export function loadProjects(input: {
   scope: ServerScope
   project: ProjectApi
+  http?: ServerConnection.HttpBase
   setGlobalStore: SetStoreFunction<GlobalStore>
   queryClient: QueryClient
 }) {
-  return input.queryClient.fetchQuery(loadProjectsQuery(input.scope, input.project)).then((data) =>
+  return input.queryClient.fetchQuery(loadProjectsQuery(input.scope, input.project, input.http)).then((data) =>
     input.setGlobalStore(
       "project",
       data.map((project) =>
@@ -96,6 +98,7 @@ export async function bootstrapGlobal(input: {
     readonly location: LocationApi
     readonly project: ProjectApi
   }
+  http?: ServerConnection.HttpBase
   scope: ServerScope
   setGlobalStore: SetStoreFunction<GlobalStore>
   queryClient: QueryClient
@@ -107,6 +110,7 @@ export async function bootstrapGlobal(input: {
       loadProjects({
         scope: input.scope,
         project: input.serverAPI.project,
+        http: input.http,
         setGlobalStore: input.setGlobalStore,
         queryClient: input.queryClient,
       }),

@@ -1,6 +1,8 @@
 import type { AgentListOutput, ModelListOutput, ProviderListOutput } from "@opencode/client/promise"
 import type { Agent, Project, Provider, ProviderListResponse } from "@/runtime/server/types"
 import type { Project as CurrentProject } from "@opencode/client/promise"
+import { authTokenFromCredentials } from "@/runtime/server/api"
+import type { ServerConnection } from "@/runtime/server/registry"
 import { unwrap } from "solid-js/store"
 
 export { pathKey as directoryKey, type PathKey as DirectoryKey } from "@/workspaces/path-key"
@@ -136,20 +138,30 @@ export function normalizeProviderList(
   return result
 }
 
-export function normalizeProjectInfo(project: Project | CurrentProject): Project {
+function resolveProjectIcon(icon: CurrentProject["icon"], http?: ServerConnection.HttpBase) {
+  if (!icon?.url?.startsWith("/")) return icon
+  if (!http?.url) return { ...icon, url: undefined }
+  const url = new URL(icon.url, http.url)
+  if (http.password) url.searchParams.set("auth_token", authTokenFromCredentials({ password: http.password }))
+  return { ...icon, url: url.toString() }
+}
+
+export function normalizeProjectInfo(project: Project | CurrentProject, http?: ServerConnection.HttpBase): Project {
   const worktree = "canonical" in project ? project.canonical : project.worktree
 
   return {
     ...project,
+    icon: resolveProjectIcon(project.icon, http),
     worktree,
     worktrees: "worktrees" in project ? project.worktrees : [{ directory: worktree }],
   }
 }
 
-export function updateProjectInfo(project: Project, update: CurrentProject): Project {
+export function updateProjectInfo(project: Project, update: CurrentProject, http?: ServerConnection.HttpBase): Project {
   return {
     ...project,
     ...update,
+    icon: resolveProjectIcon(update.icon, http),
     worktree: update.canonical,
     worktrees: project.worktrees,
   }

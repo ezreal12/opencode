@@ -119,6 +119,7 @@ export function createServerSyncContextInner(serverSDK: ServerSDK, data: Data) {
     queryFn: async () => {
       await bootstrapGlobal({
         serverAPI: serverSDK.api,
+        http: serverSDK.server.http,
         scope: serverSDK.scope,
         setGlobalStore,
         queryClient,
@@ -246,7 +247,9 @@ export function createServerSyncContextInner(serverSDK: ServerSDK, data: Data) {
       const previous = projects.find((project) => project.id === update.id)
       // The wire payload carries no worktrees; keep the inventory this project already loaded.
       const next = withWorktreeInventory(
-        previous ? updateProjectInfo(previous, update) : normalizeProjectInfo(update),
+        previous
+          ? updateProjectInfo(previous, update, serverSDK.server.http)
+          : normalizeProjectInfo(update, serverSDK.server.http),
         worktrees.cached(update.id),
       )
 
@@ -258,7 +261,7 @@ export function createServerSyncContextInner(serverSDK: ServerSDK, data: Data) {
 
   // Observes the list the bootstrap loads without fetching it again, so readers can tell "no projects" from "not loaded".
   const projectsQuery = useQuery(() => ({
-    ...loadProjectsQuery(serverSDK.scope, serverSDK.api.project),
+    ...loadProjectsQuery(serverSDK.scope, serverSDK.api.project, serverSDK.server.http),
     enabled: false,
   }))
 
