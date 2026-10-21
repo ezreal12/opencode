@@ -1713,37 +1713,136 @@ test("free usage limit offers OpenCode Go once per 24h, transitions Subscribe to
     projectID: "proj_test",
     location: { directory },
     title: "Free limit",
+    agent: "build",
     cost: 0,
     tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
     time: { created: 1, updated: 1 },
   }
   const model = { id: "big-pickle", providerID: "opencode" }
+  const freeModel = {
+    id: "big-pickle",
+    providerID: "opencode",
+    name: "Big Pickle",
+    status: "active",
+    cost: [{ input: 0, output: 0, cache: { read: 0, write: 0 } }],
+    capabilities: { input: ["text"], output: ["text"], reasoning: false, toolCall: true, attachment: false },
+    limit: { context: 200_000, output: 8_192 },
+    variants: [],
+    time: { released: 1 },
+  }
+  const goModel = {
+    id: "glm-5-go",
+    providerID: "opencode-go",
+    name: "GLM-5 Go",
+    status: "active",
+    cost: [{ input: 1, output: 2, cache: { read: 0, write: 0 } }],
+    capabilities: { input: ["text"], output: ["text"], reasoning: false, toolCall: true, attachment: false },
+    limit: { context: 200_000, output: 8_192 },
+    variants: [],
+    time: { released: 2 },
+  }
   const error = {
     type: "provider.free-limit",
     message: "Free usage limit reached.",
     status: 429,
     retryAfterMs: 3_600_000,
   }
+  let authorized = false
+  let releaseOAuth!: () => void
+  const oauthGate = new Promise<void>((resolve) => {
+    releaseOAuth = resolve
+  })
+  const oauthRequests: unknown[] = []
+  const switchedModels: unknown[] = []
+  const resentPrompts: unknown[] = []
+  const promptResent = Promise.withResolvers<void>()
   await using setup = await createAppFixture({
     width: 100,
     state: state.path,
     args: { sessionID: session.id },
     config: { animations: false, tabs: { mode: "off" } },
-    fetch: (url) => {
+    fetch: async (url, request) => {
+      const location = { directory, project: { id: "proj_test", directory, canonical: directory } }
       if (url.pathname === "/api/session") return json({ data: [session], cursor: {} })
       if (url.pathname === `/api/session/${session.id}`) return json({ data: session })
+      if (url.pathname === "/api/agent")
+        return json({ location, data: [{ id: "build", mode: "primary", hidden: false, permissions: [] }] })
+      if (url.pathname === "/api/provider")
+        return json({
+          location,
+          data: [
+            { id: "opencode", name: "OpenCode Zen" },
+            ...(authorized ? [{ id: "opencode-go", integrationID: "opencode", name: "OpenCode Go" }] : []),
+          ],
+        })
+      if (url.pathname === "/api/model")
+        return json({
+          location,
+          data: authorized ? [goModel, freeModel] : [freeModel],
+        })
       if (url.pathname === "/api/integration")
         return json({
-          location: { directory, project: { id: "proj_test", directory, canonical: directory } },
+          location,
           data: [
+            {
+              id: "opencode",
+              name: "OpenCode Console",
+              methods: [
+                {
+                  id: "device",
+                  type: "oauth",
+                  label: "OpenCode Console account",
+                  form: [
+                    {
+                      key: "server",
+                      type: "string",
+                      format: "uri",
+                      hidden: true,
+                      default: "https://opencode.ai/console",
+                    },
+                  ],
+                },
+                { type: "key", label: "API key (service account)" },
+              ],
+              connections: authorized
+                ? [{ type: "credential", method: "oauth", id: "cred_console", label: "Anomaly" }]
+                : [],
+            },
             {
               id: "opencode-go",
               name: "OpenCode Go",
-              methods: [{ type: "key" }, { id: "device", type: "oauth", label: "Sign in with your OpenCode account" }],
+              methods: [{ type: "key", label: "Enter Go API key" }],
               connections: [],
             },
           ],
         })
+      if (url.pathname === "/api/integration/opencode/connect/oauth" && request.method === "POST") {
+        oauthRequests.push(await request.json())
+        return json({
+          location,
+          data: {
+            attemptID: "attempt_go",
+            mode: "auto",
+            url: "https://opencode.ai/console/device?user_code=GOGO-1234",
+            instructions: "Enter code: GOGO-1234",
+          },
+        })
+      }
+      if (url.pathname === "/api/integration/opencode/connect/oauth/attempt_go") {
+        if (request.method === "DELETE") return new Response(null, { status: 204 })
+        await oauthGate
+        authorized = true
+        return json({ location, data: { status: "complete" } })
+      }
+      if (url.pathname === `/api/session/${session.id}/model` && request.method === "POST") {
+        switchedModels.push(await request.json())
+        return new Response(null, { status: 204 })
+      }
+      if (url.pathname === `/api/session/${session.id}/prompt` && request.method === "POST") {
+        resentPrompts.push(await request.json())
+        promptResent.resolve()
+        return json({ data: {} })
+      }
       if (url.pathname === `/api/session/${session.id}/message`)
         return json({
           data: [
@@ -1865,7 +1964,7 @@ test("free usage limit offers OpenCode Go once per 24h, transitions Subscribe to
   expect(setup.captureCharFrame()).not.toContain("Free limit reached")
   expect(setup.captureCharFrame()).not.toContain("Connect OpenCode Go")
 
-  // Exactly at 24h (86_400_000 ms) with an empty composer: reopens Free limit reached, and Subscribe transitions to Connect OpenCode Go with account sign-in first.
+  // Exactly at 24h (86_400_000 ms) with an empty composer: reopens Free limit reached, and Subscribe starts OpenCode device OAuth directly, selects Go, and resends the saved prompt.
   currentNow = baseNow + 86_400_000
   setup.mockInput.pressKey("c", { ctrl: true })
   await setup.waitForFrame((frame) => frame.split("Queued follow-up").length === 2)
@@ -1885,16 +1984,26 @@ test("free usage limit offers OpenCode Go once per 24h, transitions Subscribe to
   })
   await setup.waitForFrame((frame) => frame.includes("Free limit reached"))
   setup.mockInput.pressEnter()
-  await setup.waitForFrame((frame) => frame.includes("Connect OpenCode Go"))
+  await setup.waitForFrame((frame) => frame.includes("GOGO-1234"))
   expect(openSpy).toHaveBeenCalledWith("https://opencode.ai/go")
+  expect(oauthRequests).toEqual([
+    { methodID: "device", answer: { server: "https://opencode.ai/console" } },
+  ])
   const connectFrame = setup.captureCharFrame()
-  expect(connectFrame).toContain("Sign in with your OpenCode account")
-  expect(connectFrame.indexOf("Sign in with your OpenCode account")).toBeLessThan(connectFrame.indexOf("API key"))
-  setup.mockInput.pressEscape()
-  await setup.waitForFrame((frame) => !frame.includes("Connect OpenCode Go"))
+  expect(connectFrame).toContain("OpenCode Console account")
+  expect(connectFrame).not.toContain("Enter Go API key")
+  expect(connectFrame).not.toContain("API key (service account)")
+  releaseOAuth()
+  await promptResent.promise
+  await setup.waitForFrame((frame) => !frame.includes("GOGO-1234") && frame.includes("GLM-5 Go"))
+  expect(switchedModels).toEqual([{ model: { providerID: "opencode-go", id: "glm-5-go" } }])
+  expect(resentPrompts).toHaveLength(1)
+  expect(resentPrompts[0]).toMatchObject({
+    text: "Queued follow-up",
+  })
 })
 
-test("free usage limit Subscribe works with delayed or key-only catalogs, and Don't show again persists across restart", async () => {
+test("free usage limit Subscribe lands on /models with free models when signed in without Go, and Don't show again persists across restart", async () => {
   await using state = await tmpdir()
   const baseNow = 1_700_000_000_000
   let currentNow = baseNow
@@ -1904,12 +2013,23 @@ test("free usage limit Subscribe works with delayed or key-only catalogs, and Do
     id: "ses_free_limit_key",
     projectID: "proj_test",
     location: { directory },
-    title: "Free limit key only",
+    title: "Free limit no Go subscription",
     cost: 0,
     tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
     time: { created: 1, updated: 1 },
   }
   const model = { id: "big-pickle", providerID: "opencode" }
+  const freeModel = {
+    id: "big-pickle",
+    providerID: "opencode",
+    name: "Big Pickle",
+    status: "active",
+    cost: [{ input: 0, output: 0, cache: { read: 0, write: 0 } }],
+    capabilities: { input: ["text"], output: ["text"], reasoning: false, toolCall: true, attachment: false },
+    limit: { context: 200_000, output: 8_192 },
+    variants: [],
+    time: { released: 1 },
+  }
   const error = {
     type: "provider.free-limit",
     message: "Free usage limit reached.",
@@ -1920,20 +2040,51 @@ test("free usage limit Subscribe works with delayed or key-only catalogs, and Do
   const catalogGate = new Promise<void>((resolve) => {
     releaseCatalog = resolve
   })
+  let connected = false
   await using setup = await createAppFixture({
     width: 100,
     state: state.path,
     args: { sessionID: session.id },
     config: { animations: false, tabs: { mode: "off" } },
-    fetch: async (url) => {
+    fetch: async (url, request) => {
+      const location = { directory, project: { id: "proj_test", directory, canonical: directory } }
       if (url.pathname === "/api/session") return json({ data: [session], cursor: {} })
       if (url.pathname === `/api/session/${session.id}`) return json({ data: session })
+      if (url.pathname === "/api/provider")
+        return json({ location, data: [{ id: "opencode", name: "OpenCode Zen" }] })
+      if (url.pathname === "/api/model") return json({ location, data: [freeModel] })
       if (url.pathname === "/api/integration") {
         await catalogGate
         return json({
-          location: { directory, project: { id: "proj_test", directory, canonical: directory } },
-          data: [{ id: "opencode-go", name: "OpenCode Go", methods: [{ type: "key", label: "Enter Go API key" }], connections: [] }],
+          location,
+          data: [
+            {
+              id: "opencode",
+              name: "OpenCode Console",
+              methods: [
+                { id: "device", type: "oauth", label: "OpenCode Console account" },
+                { type: "key", label: "API key (service account)" },
+              ],
+              connections: connected
+                ? [{ type: "credential", method: "oauth", id: "cred_console", label: "Personal" }]
+                : [],
+            },
+          ],
         })
+      }
+      if (url.pathname === "/api/integration/opencode/connect/oauth" && request.method === "POST")
+        return json({
+          location,
+          data: {
+            attemptID: "attempt_no_go",
+            mode: "auto",
+            url: "https://opencode.ai/console/device?user_code=NOGO-5678",
+            instructions: "Enter code: NOGO-5678",
+          },
+        })
+      if (url.pathname === "/api/integration/opencode/connect/oauth/attempt_no_go") {
+        connected = true
+        return json({ location, data: { status: "complete" } })
       }
       if (url.pathname === `/api/session/${session.id}/message`)
         return json({
@@ -1957,7 +2108,7 @@ test("free usage limit Subscribe works with delayed or key-only catalogs, and Do
   })
   await setup.ready
   await setup.waitForFrame((frame) => frame.includes("Refactor the parser"))
-  // Subscribe before /api/integration resolves: enters DialogIntegration and transitions to the key prompt once the catalog loads.
+  // Subscribe before /api/integration resolves: starts OpenCode device OAuth once the catalog loads, and without Go entitlement lands on /models with the free models.
   setup.events.emit({
     id: "evt_free_limit_key_1",
     created: baseNow,
@@ -1970,9 +2121,9 @@ test("free usage limit Subscribe works with delayed or key-only catalogs, and Do
   expect(openSpy).toHaveBeenCalledWith("https://opencode.ai/go")
   await setup.waitForFrame((frame) => frame.includes("Connect an integration"))
   releaseCatalog()
-  await setup.waitForFrame((frame) => frame.includes("Enter Go API key"))
+  await setup.waitForFrame((frame) => frame.includes("Select model") && frame.includes("Big Pickle"))
   setup.mockInput.pressEscape()
-  await setup.waitForFrame((frame) => !frame.includes("Enter Go API key"))
+  await setup.waitForFrame((frame) => !frame.includes("Select model"))
 
   // Advance past 24h, clear composer, trigger again, and choose "don't show again".
   currentNow = baseNow + 2 * 86_400_000

@@ -678,14 +678,11 @@ export function Session(props: {
       const expectedAgents = current.current.agents?.length ?? 0
       const expectedSkills = current.current.skills?.length ?? 0
       const expectedPasted = current.current.pasted.length
-      const canOpen = () => {
+      const hasRecalledPrompt = () => {
         const active = prompt()
         return Boolean(
           !sessionDisposed &&
             route.sessionID === event.data.sessionID &&
-            dialog.stack.length === 0 &&
-            !goUpsell.dontShow &&
-            !goUpsellMemory.dontShow &&
             active &&
             active.current.text === expectedText &&
             (active.current.files?.length ?? 0) === expectedFiles &&
@@ -694,6 +691,8 @@ export function Session(props: {
             active.current.pasted.length === expectedPasted,
         )
       }
+      const canOpen = () =>
+        Boolean(hasRecalledPrompt() && dialog.stack.length === 0 && !goUpsell.dontShow && !goUpsellMemory.dontShow)
       const previousSeen = goUpsellMemory.lastSeenAt
       updateGoUpsellMemory((draft) => {
         draft.lastSeenAt = now
@@ -741,9 +740,21 @@ export function Session(props: {
               onSubscribe={() =>
                 dialog.replace(() => (
                   <DialogIntegration
-                    integrationID="opencode-go"
+                    integrationID="opencode"
+                    methodID="device"
                     autoConnect
-                    onConnected={(providerID) => dialog.replace(() => <DialogModel providerID={providerID} />)}
+                    onConnected={() => {
+                      const goModel = models().find(
+                        (item) => item.providerID === "opencode-go" && item.status !== "deprecated",
+                      )
+                      if (goModel) {
+                        local.model.set({ providerID: goModel.providerID, modelID: goModel.id }, { recent: true })
+                        dialog.clear()
+                        if (hasRecalledPrompt()) prompt()?.submit()
+                        return
+                      }
+                      dialog.replace(() => <DialogModel />)
+                    }}
                   />
                 ))
               }

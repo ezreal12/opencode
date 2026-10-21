@@ -98,7 +98,12 @@ export function connectionSummary(integration: IntegrationInfo) {
 }
 
 export function DialogIntegration(
-  props: { onConnected?: OnIntegrationConnected; integrationID?: string; autoConnect?: boolean } = {},
+  props: {
+    onConnected?: OnIntegrationConnected
+    integrationID?: string
+    methodID?: string
+    autoConnect?: boolean
+  } = {},
 ) {
   const data = useData()
   const currentLocation = useLocation()
@@ -111,11 +116,20 @@ export function DialogIntegration(
     ),
   )
 
+  let autoConnected = false
   createEffect(() => {
-    if (!props.autoConnect) return
+    if (!props.autoConnect || autoConnected) return
     const integration = integrations()[0]
     if (!integration) return
     const methods = connectMethods(integration)
+    const method = props.methodID
+      ? methods.find((item) => item.type !== "key" && item.id === props.methodID)
+      : undefined
+    autoConnected = true
+    if (method) {
+      openMethod(integration, method, location, dialog, props.onConnected)
+      return
+    }
     if (credentialConnections(integration).length) {
       manageConnections(integration, methods, location, dialog, props.onConnected)
       return
