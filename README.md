@@ -1,3 +1,63 @@
+# ezreal12/opencode
+
+Last updated: 2026-12-20
+
+**Fork note** — 이 저장소는 [anomalyco/opencode](https://github.com/anomalyco/opencode)의 포크이며, 오픈 소스 AI 코딩 에이전트 OpenCode를 담고 있습니다. 기본 브랜치는 `dev` 입니다. 원문 README의 핵심 내용과 상표·프로젝트 attribution은 아래에 그대로 보존했습니다.
+
+- 한 줄 설명: 터미널에서 동작하는 오픈 소스 AI 코딩 에이전트 (upstream 설명: "The open source AI coding agent.")
+- 패키지 메타데이터: `name: opencode`, `version: 2.1.1`, `license: MIT`, `packageManager: bun@1.4.2` (`package.json`)
+
+## 주요 기능 / 용도
+
+- 터미널 UI 기반 AI 코딩 에이전트
+- 내장 에이전트: `build`(기본, 전체 권한), `plan`(읽기 전용 분석·탐색), `Tab` 키로 전환
+- 복잡한 검색과 다단계 작업용 `general` 서브에이전트 (`@general` 로 호출)
+- 데스크톱 앱(BETA) 제공 (macOS, Windows, Linux)
+
+## 사용법 / 실행 방법
+
+설치 (원문 기준):
+
+```bash
+# 설치 스크립트
+curl -fsSL https://opencode.ai/v2/install | bash
+
+# 패키지 매니저
+npm i -g @opencode/cli@latest      # or bun/pnpm/yarn
+brew install anomalyco/tap/opencode-v2 # macOS and Linux (recommended, always up to date)
+brew install opencode              # macOS and Linux (official brew formula, updated less)
+sudo pacman -S opencode            # Arch Linux (Stable)
+paru -S opencode-beta              # Arch Linux (Latest from AUR)
+mise use -g opencode               # Any OS
+nix run github:anomalyco/opencode  # Nix
+```
+
+저장소에서 직접 실행/검증 (`package.json`, `AGENTS.md` 기준):
+
+```bash
+bun run dev        # bun run --cwd packages/cli src/index.ts
+bun run check      # oxlint + typecheck (저장소 루트 기준)
+```
+
+## 저장소 구조
+
+- `packages/` — `cli`, `core`, `server`, `tui`, `app`, `desktop`, `sdk`, `plugin`, `protocol`, `schema`, `web`, `console`, `storybook` 등 워크스페이스 패키지
+- `services/` — `changelog`, `files`, `update`, `www`
+- `sdks/`, `specs/`, `script/`, `patches/`, `infra/`, `nix/`
+- `.opencode/` — 에이전트/스킬 등 OpenCode 자체 설정
+- `README.*.md` — 다국어 README (`README.ko.md` 포함)
+
+## 요구사항 / 주의사항
+
+- 설치 전 `0.1.x` 보다 오래된 버전은 제거해야 합니다.
+- 소스 빌드·개발에는 `bun`이 사용됩니다 (`packageManager: bun@1.4.2`).
+- 테스트는 저장소 루트에서 직접 실행할 수 없습니다(`package.json`의 `test` 스크립트가 루트 실행을 거부). 패키지 디렉터리에서 실행해야 합니다.
+- 이 포크는 upstream의 README와 MIT 라이선스를 계승합니다. 원문과 attribution은 아래에 보존되어 있습니다.
+
+---
+
+<!-- 아래는 anomalyco/opencode 원문 README 입니다. -->
+
 <p align="center">
   <a href="https://opencode.ai">
     <picture>
